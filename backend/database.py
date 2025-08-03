@@ -1,63 +1,128 @@
 import sqlite3
 import os
 from datetime import datetime, timedelta
+import urllib.parse
 
-# Use environment variable for database path, fallback to local file
-DATABASE_FILE = os.environ.get('DATABASE_URL', 'clipboard.db')
+# Handle database configuration for both SQLite (local) and PostgreSQL (Heroku)
+DATABASE_URL = os.environ.get('DATABASE_URL')
+
+# Heroku PostgreSQL URLs need to be parsed and converted
+if DATABASE_URL and DATABASE_URL.startswith('postgres://'):
+    # Heroku provides postgres:// but psycopg2 needs postgresql://
+    DATABASE_URL = DATABASE_URL.replace('postgres://', 'postgresql://', 1)
+
+# For local development, fallback to SQLite
+DATABASE_FILE = 'clipboard.db'
+USE_POSTGRESQL = DATABASE_URL and DATABASE_URL.startswith('postgresql://')
 
 def init_database():
-    """Initialize the SQLite database with required tables."""
-    conn = sqlite3.connect(DATABASE_FILE)
-    cursor = conn.cursor()
+    """Initialize the database with required tables (SQLite or PostgreSQL)."""
+    if USE_POSTGRESQL:
+        import psycopg2
+        import psycopg2.extras
+        conn = psycopg2.connect(DATABASE_URL)
+        cursor = conn.cursor()
+    else:
+        conn = sqlite3.connect(DATABASE_FILE)
+        cursor = conn.cursor()
     
     # Create versions table
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS versions (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            project_name TEXT NOT NULL,
-            filename TEXT NOT NULL,
-            content TEXT NOT NULL,
-            comment TEXT,
-            timestamp TEXT NOT NULL,
-            file_hash TEXT NOT NULL,
-            group_name TEXT
-        )
-    ''')
+    if USE_POSTGRESQL:
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS versions (
+                id SERIAL PRIMARY KEY,
+                project_name TEXT NOT NULL,
+                filename TEXT NOT NULL,
+                content TEXT NOT NULL,
+                comment TEXT,
+                timestamp TEXT NOT NULL,
+                file_hash TEXT NOT NULL,
+                group_name TEXT
+            )
+        ''')
+    else:
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS versions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                project_name TEXT NOT NULL,
+                filename TEXT NOT NULL,
+                content TEXT NOT NULL,
+                comment TEXT,
+                timestamp TEXT NOT NULL,
+                file_hash TEXT NOT NULL,
+                group_name TEXT
+            )
+        ''')
     
     # Create clipboard table
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS clipboard (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            content TEXT NOT NULL,
-            timestamp TEXT NOT NULL,
-            content_type TEXT NOT NULL DEFAULT 'text',
-            source_app TEXT
-        )
-    ''')
+    if USE_POSTGRESQL:
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS clipboard (
+                id SERIAL PRIMARY KEY,
+                content TEXT NOT NULL,
+                timestamp TEXT NOT NULL,
+                content_type TEXT NOT NULL DEFAULT 'text',
+                source_app TEXT
+            )
+        ''')
+    else:
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS clipboard (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                content TEXT NOT NULL,
+                timestamp TEXT NOT NULL,
+                content_type TEXT NOT NULL DEFAULT 'text',
+                source_app TEXT
+            )
+        ''')
     
     # Create folder projects table
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS folder_projects (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT NOT NULL UNIQUE,
-            created_at TEXT NOT NULL
-        )
-    ''')
-    
-    # Create folder versions table
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS folder_versions (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            project_name TEXT NOT NULL,
-            folder_name TEXT NOT NULL,
-            folder_structure TEXT NOT NULL,
-            file_contents TEXT,
-            comment TEXT,
-            file_count INTEGER NOT NULL DEFAULT 0,
-            created_at TEXT NOT NULL,
-            FOREIGN KEY (project_name) REFERENCES folder_projects (name)
-        )
-    ''')
+    if USE_POSTGRESQL:
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS folder_projects (
+                id SERIAL PRIMARY KEY,
+                name TEXT NOT NULL UNIQUE,
+                created_at TEXT NOT NULL
+            )
+        ''')
+        
+        # Create folder versions table
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS folder_versions (
+                id SERIAL PRIMARY KEY,
+                project_name TEXT NOT NULL,
+                folder_name TEXT NOT NULL,
+                folder_structure TEXT NOT NULL,
+                file_contents TEXT,
+                comment TEXT,
+                file_count INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (project_name) REFERENCES folder_projects (name)
+            )
+        ''')
+    else:
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS folder_projects (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL UNIQUE,
+                created_at TEXT NOT NULL
+            )
+        ''')
+        
+        # Create folder versions table
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS folder_versions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                project_name TEXT NOT NULL,
+                folder_name TEXT NOT NULL,
+                folder_structure TEXT NOT NULL,
+                file_contents TEXT,
+                comment TEXT,
+                file_count INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (project_name) REFERENCES folder_projects (name)
+            )
+        ''')
     
     conn.commit()
     conn.close()
@@ -102,10 +167,17 @@ def init_database():
             conn.close()
 
 def get_db_connection():
-    """Get a connection to the SQLite database."""
-    conn = sqlite3.connect(DATABASE_FILE)
-    conn.row_factory = sqlite3.Row  # This allows dict-like access to columns
-    return conn
+    """Get a connection to the database (SQLite or PostgreSQL)."""
+    if USE_POSTGRESQL:
+        import psycopg2
+        import psycopg2.extras
+        conn = psycopg2.connect(DATABASE_URL)
+        conn.cursor_factory = psycopg2.extras.RealDictCursor  # This allows dict-like access to columns
+        return conn
+    else:
+        conn = sqlite3.connect(DATABASE_FILE)
+        conn.row_factory = sqlite3.Row  # This allows dict-like access to columns
+        return conn
 
 def cleanup_old_clipboard_entries():
     """Remove clipboard entries older than 24 hours."""

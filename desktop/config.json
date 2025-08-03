@@ -1,5 +1,6 @@
 {
   "api_url": "http://localhost:5000",
+  "_comment_api_url": "For Heroku deployment, change to: https://your-app-name.herokuapp.com",
   "check_interval": 1,
   "enabled": true,
   "auto_start": true,
