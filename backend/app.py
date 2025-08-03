@@ -6,7 +6,7 @@ import hashlib
 import json
 from datetime import datetime
 from werkzeug.utils import secure_filename
-from database import init_database, get_db_connection, cleanup_old_clipboard_entries, create_uploads_directory
+from database import init_database, get_db_connection, cleanup_old_clipboard_entries, create_uploads_directory, USE_POSTGRESQL
 import openai
 from dotenv import load_dotenv
 
@@ -43,6 +43,10 @@ app.config['MAX_CONTENT_LENGTH'] = MAX_CONTENT_LENGTH
 def allowed_file(filename):
     return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
 
+def get_placeholder():
+    """Return the correct parameter placeholder for the database type."""
+    return '%s' if USE_POSTGRESQL else '?'
+
 @app.route('/api/health')
 def health_check():
     return jsonify({'status': 'healthy', 'timestamp': datetime.now().isoformat()})
@@ -57,8 +61,9 @@ def clipboard():
         
         conn = get_db_connection()
         cursor = conn.cursor()
+        placeholder = get_placeholder()
         cursor.execute(
-            'INSERT INTO clipboard (content, timestamp, content_type, source_app) VALUES (?, ?, ?, ?)',
+            f'INSERT INTO clipboard (content, timestamp, content_type, source_app) VALUES ({placeholder}, {placeholder}, {placeholder}, {placeholder})',
             (content, datetime.now().isoformat(), content_type, source_app)
         )
         conn.commit()
@@ -92,8 +97,9 @@ def versions():
         
         conn = get_db_connection()
         cursor = conn.cursor()
+        placeholder = get_placeholder()
         cursor.execute(
-            'INSERT INTO versions (project_name, filename, content, comment, timestamp, file_hash, group_name) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            f'INSERT INTO versions (project_name, filename, content, comment, timestamp, file_hash, group_name) VALUES ({placeholder}, {placeholder}, {placeholder}, {placeholder}, {placeholder}, {placeholder}, {placeholder})',
             (project_name, filename, content, comment, datetime.now().isoformat(), file_hash, group_name)
         )
         conn.commit()
@@ -109,10 +115,11 @@ def versions():
         cursor = conn.cursor()
         
         if project_name:
+            placeholder = get_placeholder()
             if group_name:
-                cursor.execute('SELECT * FROM versions WHERE project_name = ? AND group_name = ? ORDER BY timestamp DESC', (project_name, group_name))
+                cursor.execute(f'SELECT * FROM versions WHERE project_name = {placeholder} AND group_name = {placeholder} ORDER BY timestamp DESC', (project_name, group_name))
             else:
-                cursor.execute('SELECT * FROM versions WHERE project_name = ? ORDER BY timestamp DESC', (project_name,))
+                cursor.execute(f'SELECT * FROM versions WHERE project_name = {placeholder} ORDER BY timestamp DESC', (project_name,))
         else:
             cursor.execute('SELECT * FROM versions ORDER BY timestamp DESC LIMIT 100')
             
@@ -136,7 +143,8 @@ def groups():
     cursor = conn.cursor()
     
     if project_name:
-        cursor.execute('SELECT DISTINCT group_name FROM versions WHERE project_name = ? AND group_name IS NOT NULL ORDER BY group_name', (project_name,))
+        placeholder = get_placeholder()
+        cursor.execute(f'SELECT DISTINCT group_name FROM versions WHERE project_name = {placeholder} AND group_name IS NOT NULL ORDER BY group_name', (project_name,))
     else:
         cursor.execute('SELECT DISTINCT group_name FROM versions WHERE group_name IS NOT NULL ORDER BY group_name')
     
@@ -196,12 +204,18 @@ def folders():
         # Create project if it doesn't exist
         conn = get_db_connection()
         cursor = conn.cursor()
-        cursor.execute('INSERT OR IGNORE INTO folder_projects (name, created_at) VALUES (?, ?)', 
-                      (project_name, datetime.now().isoformat()))
+        placeholder = get_placeholder()
+        
+        if USE_POSTGRESQL:
+            cursor.execute(f'INSERT INTO folder_projects (name, created_at) VALUES ({placeholder}, {placeholder}) ON CONFLICT (name) DO NOTHING', 
+                          (project_name, datetime.now().isoformat()))
+        else:
+            cursor.execute(f'INSERT OR IGNORE INTO folder_projects (name, created_at) VALUES ({placeholder}, {placeholder})', 
+                          (project_name, datetime.now().isoformat()))
         
         # Save folder version
         cursor.execute(
-            'INSERT INTO folder_versions (project_name, folder_name, folder_structure, file_contents, comment, file_count, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            f'INSERT INTO folder_versions (project_name, folder_name, folder_structure, file_contents, comment, file_count, created_at) VALUES ({placeholder}, {placeholder}, {placeholder}, {placeholder}, {placeholder}, {placeholder}, {placeholder})',
             (project_name, folder_name, json.dumps(folder_structure), json.dumps(file_contents), comment, file_count, datetime.now().isoformat())
         )
         conn.commit()
@@ -216,7 +230,8 @@ def folders():
         cursor = conn.cursor()
         
         if project_name:
-            cursor.execute('SELECT * FROM folder_versions WHERE project_name = ? ORDER BY created_at DESC', (project_name,))
+            placeholder = get_placeholder()
+            cursor.execute(f'SELECT * FROM folder_versions WHERE project_name = {placeholder} ORDER BY created_at DESC', (project_name,))
         else:
             cursor.execute('SELECT * FROM folder_versions ORDER BY created_at DESC LIMIT 50')
             

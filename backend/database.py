@@ -133,13 +133,25 @@ def init_database():
         conn = get_db_connection()
         cursor = conn.cursor()
         
-        cursor.execute("PRAGMA table_info(versions)")
-        columns = [col['name'] for col in cursor.fetchall()]
-        
-        if 'group_name' not in columns:
-            cursor.execute('ALTER TABLE versions ADD COLUMN group_name TEXT')
-            conn.commit()
-            print("[INFO] Added 'group_name' column to 'versions' table for project grouping.")
+        if USE_POSTGRESQL:
+            # PostgreSQL: Check if column exists
+            cursor.execute("""
+                SELECT column_name FROM information_schema.columns 
+                WHERE table_name='versions' AND column_name='group_name'
+            """)
+            if not cursor.fetchone():
+                cursor.execute('ALTER TABLE versions ADD COLUMN group_name TEXT')
+                conn.commit()
+                print("[INFO] Added 'group_name' column to 'versions' table for project grouping.")
+        else:
+            # SQLite: Use PRAGMA
+            cursor.execute("PRAGMA table_info(versions)")
+            columns = [col['name'] for col in cursor.fetchall()]
+            
+            if 'group_name' not in columns:
+                cursor.execute('ALTER TABLE versions ADD COLUMN group_name TEXT')
+                conn.commit()
+                print("[INFO] Added 'group_name' column to 'versions' table for project grouping.")
             
     except Exception as e:
         print(f"[ERROR] Failed to update versions schema for grouping: {e}")
@@ -152,13 +164,25 @@ def init_database():
         conn = get_db_connection()
         cursor = conn.cursor()
         
-        cursor.execute("PRAGMA table_info(folder_versions)")
-        columns = [col['name'] for col in cursor.fetchall()]
-        
-        if 'file_contents' not in columns:
-            cursor.execute('ALTER TABLE folder_versions ADD COLUMN file_contents TEXT')
-            conn.commit()
-            print("[INFO] Added 'file_contents' column to 'folder_versions' table for full file storage.")
+        if USE_POSTGRESQL:
+            # PostgreSQL: Check if column exists
+            cursor.execute("""
+                SELECT column_name FROM information_schema.columns 
+                WHERE table_name='folder_versions' AND column_name='file_contents'
+            """)
+            if not cursor.fetchone():
+                cursor.execute('ALTER TABLE folder_versions ADD COLUMN file_contents TEXT')
+                conn.commit()
+                print("[INFO] Added 'file_contents' column to 'folder_versions' table for full file storage.")
+        else:
+            # SQLite: Use PRAGMA
+            cursor.execute("PRAGMA table_info(folder_versions)")
+            columns = [col['name'] for col in cursor.fetchall()]
+            
+            if 'file_contents' not in columns:
+                cursor.execute('ALTER TABLE folder_versions ADD COLUMN file_contents TEXT')
+                conn.commit()
+                print("[INFO] Added 'file_contents' column to 'folder_versions' table for full file storage.")
             
     except Exception as e:
         print(f"[ERROR] Failed to update folder_versions schema: {e}")
@@ -186,7 +210,12 @@ def cleanup_old_clipboard_entries():
     
     conn = get_db_connection()
     cursor = conn.cursor()
-    cursor.execute('DELETE FROM clipboard WHERE timestamp < ?', (cutoff_str,))
+    
+    if USE_POSTGRESQL:
+        cursor.execute('DELETE FROM clipboard WHERE timestamp < %s', (cutoff_str,))
+    else:
+        cursor.execute('DELETE FROM clipboard WHERE timestamp < ?', (cutoff_str,))
+        
     deleted_count = cursor.rowcount
     conn.commit()
     conn.close()
