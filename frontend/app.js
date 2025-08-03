@@ -1,8 +1,9 @@
 // API Configuration
-// Use relative URLs for production deployment - this will automatically work with the current domain
+// For Heroku: Use the same origin since Flask serves both frontend and backend
+// For local development: Use localhost:5000
 const API_BASE_URL = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1' 
     ? 'http://localhost:5000' 
-    : 'https://clio-backend.onrender.com'; // Point to the actual backend service
+    : window.location.origin; // Use same origin for Heroku (no CORS needed)
 
 console.log('[DEBUG] API_BASE_URL:', API_BASE_URL);
 console.log('[DEBUG] Current hostname:', window.location.hostname);
